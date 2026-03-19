@@ -1,0 +1,348 @@
+:root {
+  --bg: #f5efe3;
+  --bg-deep: #e7dcc8;
+  --panel: rgba(255, 251, 245, 0.82);
+  --panel-strong: rgba(255, 248, 240, 0.96);
+  --line: rgba(49, 42, 33, 0.12);
+  --text: #221d17;
+  --muted: #685f54;
+  --accent: #0d7f78;
+  --accent-soft: rgba(13, 127, 120, 0.14);
+  --warn: #a4491d;
+  --warn-soft: rgba(164, 73, 29, 0.12);
+  --shadow: 0 24px 60px rgba(74, 56, 26, 0.12);
+  --radius: 24px;
+  color-scheme: light;
+  font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  background:
+    radial-gradient(circle at top left, rgba(255, 212, 163, 0.46), transparent 24rem),
+    radial-gradient(circle at bottom right, rgba(13, 127, 120, 0.18), transparent 22rem),
+    linear-gradient(180deg, var(--bg), var(--bg-deep));
+}
+
+.ambient {
+  position: fixed;
+  inset: auto;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: 0.42;
+}
+
+.ambient-a {
+  top: 5rem;
+  right: 6vw;
+  width: 16rem;
+  height: 16rem;
+  background: rgba(255, 182, 129, 0.34);
+}
+
+.ambient-b {
+  bottom: 4rem;
+  left: 4vw;
+  width: 20rem;
+  height: 20rem;
+  background: rgba(14, 120, 112, 0.14);
+}
+
+.masthead,
+.shell {
+  width: min(1200px, calc(100vw - 2rem));
+  margin: 0 auto;
+}
+
+.masthead {
+  padding: 3.75rem 0 2rem;
+  position: relative;
+  animation: rise-in 420ms ease-out;
+}
+
+.eyebrow,
+.section-label {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.73rem;
+  color: var(--accent);
+  margin: 0 0 0.75rem;
+}
+
+.masthead h1,
+.panel-head h2 {
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  margin: 0;
+  line-height: 0.96;
+}
+
+.masthead h1 {
+  font-size: clamp(2.8rem, 6vw, 4.8rem);
+  max-width: 12ch;
+}
+
+.lede {
+  max-width: 44rem;
+  margin: 1rem 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+  font-size: 1.05rem;
+}
+
+.status-strip {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1.25rem;
+}
+
+.pill,
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.82rem;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.shell {
+  padding-bottom: 3rem;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.66);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+  border-radius: var(--radius);
+}
+
+.search-panel {
+  padding: 1.15rem;
+  margin-bottom: 1.2rem;
+}
+
+.search-form {
+  display: grid;
+  grid-template-columns: minmax(18rem, 2.2fr) repeat(3, minmax(10rem, 1fr)) auto;
+  gap: 0.9rem;
+  align-items: end;
+}
+
+.search-form label {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.search-form span {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.search-form input,
+.search-form select,
+.search-form button,
+.secondary {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+  font: inherit;
+}
+
+.search-form input,
+.search-form select {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.search-form button,
+.secondary {
+  background: linear-gradient(135deg, var(--accent), #125c57);
+  color: white;
+  border: 0;
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.secondary {
+  padding: 0.75rem 0.9rem;
+  background: rgba(13, 127, 120, 0.12);
+  color: var(--accent);
+  border: 1px solid rgba(13, 127, 120, 0.18);
+}
+
+.search-form button:hover,
+.secondary:hover {
+  transform: translateY(-1px);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(20rem, 0.95fr);
+  gap: 1.2rem;
+}
+
+.results-panel,
+.recent-panel {
+  padding: 1.2rem;
+}
+
+.recent-panel {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+}
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.panel-head h2 {
+  font-size: 2rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.stack {
+  display: grid;
+  gap: 0.95rem;
+}
+
+.stack.compact {
+  gap: 0.8rem;
+}
+
+.result-card,
+.error-card,
+.empty-state {
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  border-radius: 20px;
+  padding: 1rem;
+  animation: rise-in 280ms ease-out;
+}
+
+.error-card {
+  border-color: rgba(164, 73, 29, 0.22);
+  background: linear-gradient(180deg, rgba(255, 249, 244, 0.98), rgba(255, 243, 234, 0.96));
+}
+
+.error-card.fatal {
+  box-shadow: inset 0 0 0 1px rgba(164, 73, 29, 0.16);
+}
+
+.card-meta,
+.result-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.result-card h3,
+.error-card h3,
+.empty-state h3 {
+  margin: 0.8rem 0 0.7rem;
+  font-size: 1.15rem;
+}
+
+.highlight,
+.preview {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+mark {
+  background: rgba(255, 193, 90, 0.38);
+  padding: 0.05rem 0.15rem;
+  border-radius: 0.3rem;
+}
+
+.error-card pre {
+  margin: 0 0 0.8rem;
+  white-space: pre-wrap;
+  font-family: "SFMono-Regular", "IBM Plex Mono", "Menlo", monospace;
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: #3f3329;
+  background: rgba(255, 255, 255, 0.54);
+  padding: 0.9rem;
+  border-radius: 16px;
+}
+
+.result-footer {
+  margin-top: 0.9rem;
+  font-size: 0.88rem;
+}
+
+.result-footer a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 980px) {
+  .search-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  .recent-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .masthead,
+  .shell {
+    width: min(100vw - 1rem, 100%);
+  }
+
+  .masthead {
+    padding-top: 2.5rem;
+  }
+
+  .search-form {
+    grid-template-columns: 1fr;
+  }
+
+  .panel-head {
+    flex-direction: column;
+  }
+}
+

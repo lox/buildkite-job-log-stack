@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buildkite Log Search</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient ambient-a"></div>
+    <div class="ambient ambient-b"></div>
+    <header class="masthead">
+      <div class="brand">
+        <p class="eyebrow">Buildkite log archive</p>
+        <h1>Fast search over archived job logs</h1>
+        <p class="lede">
+          Search full log text, scan recent error signatures, and jump straight back to the
+          originating Buildkite build.
+        </p>
+      </div>
+      <div class="status-strip">
+        <span class="pill">S3 archive</span>
+        <span class="pill">OpenSearch</span>
+        <span class="pill">Recent error digest</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section class="panel search-panel">
+        <form id="search-form" class="search-form">
+          <label>
+            <span>Search text</span>
+            <input
+              type="text"
+              name="q"
+              placeholder="panic: runtime error, traceback, ECONNRESET"
+              autocomplete="off"
+            />
+          </label>
+          <label>
+            <span>Time window</span>
+            <select name="hours">
+              <option value="24">Last 24 hours</option>
+              <option value="72">Last 72 hours</option>
+              <option value="168" selected>Last 7 days</option>
+              <option value="720">Last 30 days</option>
+            </select>
+          </label>
+          <label>
+            <span>Pipeline slug</span>
+            <input type="text" name="pipeline" placeholder="deploy-app" />
+          </label>
+          <label>
+            <span>Branch</span>
+            <input type="text" name="branch" placeholder="main" />
+          </label>
+          <button type="submit">Search logs</button>
+        </form>
+      </section>
+
+      <section class="layout">
+        <section class="panel results-panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-label">Log matches</p>
+              <h2 id="results-title">Latest indexed chunks</h2>
+            </div>
+            <p id="results-meta" class="muted"></p>
+          </div>
+          <div id="search-results" class="stack"></div>
+        </section>
+
+        <aside class="panel recent-panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-label">Recent error fingerprints</p>
+              <h2>What is breaking now</h2>
+            </div>
+            <button id="refresh-errors" class="secondary" type="button">Refresh</button>
+          </div>
+          <div id="recent-errors" class="stack compact"></div>
+        </aside>
+      </section>
+    </main>
+
+    <template id="empty-state-template">
+      <article class="empty-state">
+        <h3>No results</h3>
+        <p>Try widening the time window or removing the pipeline filter.</p>
+      </article>
+    </template>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>
+

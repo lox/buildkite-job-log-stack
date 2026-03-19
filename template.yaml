@@ -1,0 +1,371 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Search Buildkite job logs archived to customer-owned S3 with OpenSearch Serverless.
+
+Parameters:
+  ArchivePrefix:
+    Type: String
+    Default: buildkite/logs
+    Description: Prefix inside the raw log archive bucket that Buildkite writes to.
+    AllowedPattern: "^[a-zA-Z0-9!_./-]+$"
+  CollectionName:
+    Type: String
+    Default: buildkite-log-search
+    Description: Name of the OpenSearch Serverless collection.
+    AllowedPattern: "^[a-z][a-z0-9-]{2,31}$"
+  BuildkiteGraphqlToken:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional Buildkite GraphQL token used to enrich logs with pipeline, build, and job metadata.
+  UiUsername:
+    Type: String
+    Default: ""
+    Description: Optional username for basic auth in front of the search UI.
+  UiPassword:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional password for basic auth in front of the search UI.
+
+Conditions:
+  HasBuildkiteToken: !Not [!Equals [!Ref BuildkiteGraphqlToken, ""]]
+  BasicAuthEnabled: !And
+    - !Not [!Equals [!Ref UiUsername, ""]]
+    - !Not [!Equals [!Ref UiPassword, ""]]
+
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    MemorySize: 1024
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        LOG_CHUNKS_INDEX: log-chunks
+        ERROR_EVENTS_INDEX: error-events
+        ARCHIVE_PREFIX: !Ref ArchivePrefix
+        SEARCH_COLLECTION_ENDPOINT: !GetAtt SearchCollection.CollectionEndpoint
+        SEARCH_DASHBOARDS_ENDPOINT: !GetAtt SearchCollection.DashboardEndpoint
+        METADATA_TABLE: !Ref MetadataTable
+        BUILDKITE_GRAPHQL_TOKEN: !Ref BuildkiteGraphqlToken
+
+Resources:
+  IngestDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600
+
+  IngestQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 180
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt IngestDeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  IngestQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref IngestQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowS3ToSendMessages
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt IngestQueue.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  RawLogsBucket:
+    Type: AWS::S3::Bucket
+    DependsOn:
+      - IngestQueuePolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt IngestQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: !Sub ${ArchivePrefix}/
+
+  RawLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref RawLogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowBuildkiteToWriteObjectsInLogsPrefix
+            Effect: Allow
+            Principal:
+              AWS: arn:aws:iam::032379705303:root
+            Action: s3:PutObject
+            Resource: !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
+            Condition:
+              StringEquals:
+                s3:x-amz-acl: bucket-owner-full-control
+          - Sid: AllowBuildkiteToReadObjectsInLogsPrefix
+            Effect: Allow
+            Principal:
+              AWS: arn:aws:iam::032379705303:root
+            Action: s3:GetObject
+            Resource: !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
+          - Sid: AllowBuildkiteToDeleteObjectsInLogsPrefix
+            Effect: Allow
+            Principal:
+              AWS: arn:aws:iam::032379705303:root
+            Action: s3:DeleteObject
+            Resource: !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
+          - Sid: AllowBuildkiteToListBucketInLogsPrefix
+            Effect: Allow
+            Principal:
+              AWS: arn:aws:iam::032379705303:root
+            Action: s3:ListBucket
+            Resource: !Sub arn:aws:s3:::${RawLogsBucket}
+            Condition:
+              StringLike:
+                s3:prefix: !Sub ${ArchivePrefix}/*
+
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+
+  SearchEncryptionPolicy:
+    Type: AWS::OpenSearchServerless::SecurityPolicy
+    Properties:
+      Name: !Sub ${CollectionName}-encryption
+      Type: encryption
+      Policy: !Sub
+        - >-
+          {"Rules":[{"ResourceType":"collection","Resource":["collection/${CollectionName}"]}],"AWSOwnedKey":true}
+        - {}
+
+  SearchNetworkPolicy:
+    Type: AWS::OpenSearchServerless::SecurityPolicy
+    Properties:
+      Name: !Sub ${CollectionName}-network
+      Type: network
+      Policy: !Sub
+        - >-
+          [{"Rules":[{"ResourceType":"collection","Resource":["collection/${CollectionName}"]},{"ResourceType":"dashboard","Resource":["collection/${CollectionName}"]}],"AllowFromPublic":true}]
+        - {}
+
+  SearchCollection:
+    Type: AWS::OpenSearchServerless::Collection
+    DependsOn:
+      - SearchEncryptionPolicy
+      - SearchNetworkPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Name: !Ref CollectionName
+      Type: SEARCH
+      StandbyReplicas: ENABLED
+
+  IndexerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: IndexerAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub arn:aws:s3:::${RawLogsBucket}
+                  - !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
+              - Effect: Allow
+                Action:
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ReceiveMessage
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt IngestQueue.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                Resource: !GetAtt MetadataTable.Arn
+              - Effect: Allow
+                Action:
+                  - aoss:APIAccessAll
+                  - aoss:DashboardsAccessAll
+                Resource: !GetAtt SearchCollection.Arn
+
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SearchReadAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - aoss:APIAccessAll
+                  - aoss:DashboardsAccessAll
+                Resource: !GetAtt SearchCollection.Arn
+
+  SearchAccessPolicy:
+    Type: AWS::OpenSearchServerless::AccessPolicy
+    DependsOn:
+      - SearchCollection
+      - IndexerRole
+      - ApiRole
+    Properties:
+      Name: !Sub ${CollectionName}-data
+      Type: data
+      Policy: !Sub
+        - >-
+          [{"Rules":[{"ResourceType":"collection","Resource":["collection/${CollectionName}"],"Permission":["aoss:DescribeCollectionItems"]},{"ResourceType":"index","Resource":["index/${CollectionName}/*"],"Permission":["aoss:CreateIndex","aoss:DeleteIndex","aoss:DescribeIndex","aoss:UpdateIndex","aoss:ReadDocument","aoss:WriteDocument"]}],"Principal":["${IndexerRoleArn}","${ApiRoleArn}"]}]
+        - IndexerRoleArn: !GetAtt IndexerRole.Arn
+          ApiRoleArn: !GetAtt ApiRole.Arn
+
+  SearchApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowHeaders:
+          - content-type
+          - authorization
+        AllowMethods:
+          - GET
+        AllowOrigins:
+          - "*"
+
+  IndexerFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - SearchAccessPolicy
+    Properties:
+      Role: !GetAtt IndexerRole.Arn
+      Handler: indexer.app.lambda_handler
+      Timeout: 120
+      Environment:
+        Variables:
+          RAW_BUCKET: !Ref RawLogsBucket
+      Events:
+        QueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt IngestQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  BackfillFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - SearchAccessPolicy
+    Properties:
+      Role: !GetAtt IndexerRole.Arn
+      Handler: backfill.app.lambda_handler
+      Timeout: 900
+      Environment:
+        Variables:
+          RAW_BUCKET: !Ref RawLogsBucket
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn:
+      - SearchAccessPolicy
+    Properties:
+      Role: !GetAtt ApiRole.Arn
+      Handler: api.app.lambda_handler
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          BASIC_AUTH_ENABLED: !If [BasicAuthEnabled, "true", "false"]
+          UI_USERNAME: !Ref UiUsername
+          UI_PASSWORD: !Ref UiPassword
+      Events:
+        Root:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SearchApi
+            Method: ANY
+            Path: /
+        Proxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SearchApi
+            Method: ANY
+            Path: /{proxy+}
+
+Outputs:
+  RawLogsBucketName:
+    Description: Customer-owned S3 bucket that Buildkite should archive logs into.
+    Value: !Ref RawLogsBucket
+  RawLogsPrefix:
+    Description: Prefix inside the S3 bucket to provide to Buildkite.
+    Value: !Ref ArchivePrefix
+  SearchUiUrl:
+    Description: URL for the lightweight search interface.
+    Value: !Sub https://${SearchApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/
+  CollectionEndpoint:
+    Description: OpenSearch Serverless data endpoint.
+    Value: !GetAtt SearchCollection.CollectionEndpoint
+  DashboardsEndpoint:
+    Description: OpenSearch Dashboards endpoint for deeper ad hoc exploration.
+    Value: !GetAtt SearchCollection.DashboardEndpoint
+  BackfillFunctionName:
+    Description: Invoke this Lambda manually to backfill historical logs already in S3.
+    Value: !Ref BackfillFunction
