@@ -83,6 +83,31 @@ sam deploy \
   --parameter-overrides BuildkiteGraphqlToken=YOUR_TOKEN
 ```
 
+## Existing bucket mode
+
+If the logs already live in an existing S3 bucket, deploy with `ExistingBucketName` instead of creating a new bucket:
+
+```bash
+sam deploy \
+  --stack-name buildkite-log-search \
+  --region us-east-1 \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides ExistingBucketName=your-existing-bucket ArchivePrefix=buildkite/logs
+```
+
+In this mode the stack:
+
+- skips creating the archive bucket,
+- reads and backfills from the named bucket,
+- exposes the queue ARN you can wire to manually for live `ObjectCreated` notifications.
+
+What it does not do in this mode:
+
+- it does not attach a bucket policy to the existing bucket,
+- it does not manage the existing bucket's notification configuration.
+
+That means historical import works immediately, but continuous live ingest from the existing bucket requires you to configure S3 notifications on that bucket to the stack's `IngestQueueArn` output.
+
 ## UI behavior
 
 The UI is intentionally small and operationally focused:

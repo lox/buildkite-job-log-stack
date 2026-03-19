@@ -3,6 +3,11 @@ Transform: AWS::Serverless-2016-10-31
 Description: Search Buildkite job logs archived to customer-owned S3 with OpenSearch Serverless.
 
 Parameters:
+  ExistingBucketName:
+    Type: String
+    Default: ""
+    Description: Optional existing S3 bucket to ingest from instead of creating a new archive bucket.
+    AllowedPattern: "^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
   ArchivePrefix:
     Type: String
     Default: buildkite/logs
@@ -29,6 +34,8 @@ Parameters:
     Description: Optional password for basic auth in front of the search UI.
 
 Conditions:
+  UseExistingBucket: !Not [!Equals [!Ref ExistingBucketName, ""]]
+  CreateManagedBucket: !Equals [!Ref ExistingBucketName, ""]
   HasBuildkiteToken: !Not [!Equals [!Ref BuildkiteGraphqlToken, ""]]
   BasicAuthEnabled: !And
     - !Not [!Equals [!Ref UiUsername, ""]]
@@ -86,6 +93,7 @@ Resources:
 
   RawLogsBucket:
     Type: AWS::S3::Bucket
+    Condition: CreateManagedBucket
     DependsOn:
       - IngestQueuePolicy
     DeletionPolicy: Retain
@@ -117,6 +125,7 @@ Resources:
 
   RawLogsBucketPolicy:
     Type: AWS::S3::BucketPolicy
+    Condition: CreateManagedBucket
     Properties:
       Bucket: !Ref RawLogsBucket
       PolicyDocument:
@@ -220,8 +229,14 @@ Resources:
                   - s3:GetObject
                   - s3:ListBucket
                 Resource:
-                  - !Sub arn:aws:s3:::${RawLogsBucket}
-                  - !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
+                  - !If
+                    - UseExistingBucket
+                    - !Sub arn:aws:s3:::${ExistingBucketName}
+                    - !Sub arn:aws:s3:::${RawLogsBucket}
+                  - !If
+                    - UseExistingBucket
+                    - !Sub arn:aws:s3:::${ExistingBucketName}/${ArchivePrefix}/*
+                    - !Sub arn:aws:s3:::${RawLogsBucket}/${ArchivePrefix}/*
               - Effect: Allow
                 Action:
                   - sqs:DeleteMessage
@@ -300,7 +315,7 @@ Resources:
       Timeout: 120
       Environment:
         Variables:
-          RAW_BUCKET: !Ref RawLogsBucket
+          RAW_BUCKET: !If [UseExistingBucket, !Ref ExistingBucketName, !Ref RawLogsBucket]
       Events:
         QueueEvent:
           Type: SQS
@@ -320,7 +335,7 @@ Resources:
       Timeout: 900
       Environment:
         Variables:
-          RAW_BUCKET: !Ref RawLogsBucket
+          RAW_BUCKET: !If [UseExistingBucket, !Ref ExistingBucketName, !Ref RawLogsBucket]
 
   ApiFunction:
     Type: AWS::Serverless::Function
@@ -352,11 +367,14 @@ Resources:
 
 Outputs:
   RawLogsBucketName:
-    Description: Customer-owned S3 bucket that Buildkite should archive logs into.
-    Value: !Ref RawLogsBucket
+    Description: Effective S3 bucket used as the log source for indexing and backfill.
+    Value: !If [UseExistingBucket, !Ref ExistingBucketName, !Ref RawLogsBucket]
   RawLogsPrefix:
     Description: Prefix inside the S3 bucket to provide to Buildkite.
     Value: !Ref ArchivePrefix
+  IngestQueueArn:
+    Description: Configure an existing bucket to send ObjectCreated notifications here for live ingest.
+    Value: !GetAtt IngestQueue.Arn
   SearchUiUrl:
     Description: URL for the lightweight search interface.
     Value: !Sub https://${SearchApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/
